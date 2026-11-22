@@ -36,7 +36,7 @@ Legend: ✅ **DONE** · 🟡 **IN PROGRESS** · ⏭️ **SKIPPED**
   - Pending idea: read the current cursor position (needs the Win32 `GetCursorPos` call, i.e. `unsafe`), to be done together with the platform trait.
 
 ### Phase 2: Basic networking
-- **2.1 TCP echo.** Client and server with `tokio`; one machine sends a text message, the other prints it.
+- **2.1 TCP echo.** Client and server using the standard library (`std::net`, blocking I/O with threads); one machine sends a text message, the other prints it. `tokio`/async is deferred until there is a real need for it.
 - **2.2 Event protocol.** Define an `Event` enum (MouseMove, Click, Scroll, Key) and serialize it with `serde` + `bincode`.
 - **2.3 Raw remote control.** Machine A captures events, machine B injects them, with a hotkey to toggle. No screen edges yet. *Milestone: one mouse controls two computers.*
 
@@ -85,4 +85,8 @@ Legend: ✅ **DONE** · 🟡 **IN PROGRESS** · ⏭️ **SKIPPED**
 - Mouse Without Borders (Windows only)
 - Logitech Flow (Logitech devices only)
 
-Note: an unrelated hardware project, [DeskHop](https://github.com/hrvach/deskhop) (Raspberry Pi Pico keyboard/mouse switcher), shares this name. This repository is a personal, unpublished project.
+## Credits and name
+
+The name **deskhop** is borrowed from [DeskHop](https://github.com/hrvach/deskhop) by [hrvach](https://github.com/hrvach), an open source hardware project (Raspberry Pi Pico) that switches a keyboard and mouse between computers. Full credit for the name goes to that project.
+
+This repository is unrelated to it: it is an independent, software-only implementation written in Rust, shares no code with it, and is not affiliated with or endorsed by its author. It is a personal learning project and is not published as a package.
