@@ -3,7 +3,7 @@
 //! Run with: cargo run -p deskhop-platform --example log_events
 //! Stop with Ctrl+C in the terminal.
 
-use rdev::{listen, Event, EventType};
+use rdev::{Event, EventType, listen};
 
 fn main() {
     println!("Listening for input events. Press Ctrl+C to quit.");

@@ -2,7 +2,7 @@
 //!
 //! Run with: cargo run -p deskhop-platform --example inject_events
 
-use rdev::{simulate, Button, EventType, Key};
+use rdev::{Button, EventType, Key, simulate};
 use std::{thread, time::Duration};
 
 fn main() {
@@ -10,7 +10,7 @@ fn main() {
     move_to(280.0, 280.0);
     click(Button::Left);
     write_word("banana 123");
-    
+
     // drag(Button::Left);
     // move_square(300, 300, 600, 600);
 

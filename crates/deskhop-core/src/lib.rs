@@ -1,14 +1,12 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! deskhop-core: protocol and logic that does not depend on the operating system.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+use serde::{Deserialize, Serialize};
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
+/// A message sent between two deskhop machines.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Message {
+    /// The pointer moved to an absolute position.
+    MouseMove { x: i32, y: i32 },
+    /// A line of text (useful for testing the connection).
+    Text(String),
 }
