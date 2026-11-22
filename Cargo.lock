@@ -97,6 +97,7 @@ dependencies = [
 name = "deskhop-platform"
 version = "0.1.0"
 dependencies = [
+ "deskhop-core",
  "rdev",
 ]
 

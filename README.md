@@ -36,8 +36,10 @@ Legend: ✅ **DONE** · 🟡 **IN PROGRESS** · ⏭️ **SKIPPED**
   - Pending idea: read the current cursor position (needs the Win32 `GetCursorPos` call, i.e. `unsafe`), to be done together with the platform trait.
 
 ### Phase 2: Basic networking
-- **2.1 TCP echo.** Client and server using the standard library (`std::net`, blocking I/O with threads); one machine sends a text message, the other prints it. `tokio`/async is deferred until there is a real need for it.
-- **2.2 Event protocol.** Define an `Event` enum (MouseMove, Click, Scroll, Key) and serialize it with `serde` + `bincode`.
+- ✅ **DONE 2026-11-21** ~~**2.1 TCP echo.** Client and server using the standard library (`std::net`, blocking I/O with threads); one machine sends a text message, the other prints it.~~ Verified between two Windows notebooks. `tokio`/async is deferred until there is a real need for it.
+- 🟡 **IN PROGRESS** **2.2 Event protocol.** Define a `Message` enum (MouseMove, Click, Scroll, Key) and serialize it with `serde`.
+  - ✅ **DONE 2026-11-21**: `Message` enum with `MouseMove` and `Text`, serialized as JSON lines; server decodes each line and ignores invalid ones (tested on localhost).
+  - Pending: add click, scroll, and key variants; decide whether to switch from JSON to a binary format (`bincode`) if size or speed matters.
 - **2.3 Raw remote control.** Machine A captures events, machine B injects them, with a hotkey to toggle. No screen edges yet. *Milestone: one mouse controls two computers.*
 
 ### Phase 3: Screen transitions (the core of the project)

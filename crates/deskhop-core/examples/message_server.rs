@@ -35,7 +35,13 @@ fn start(listener: &TcpListener) {
 fn handle_line(text: &str) {
     match serde_json::from_str::<Message>(text) {
         Ok(Message::MouseMove { x, y }) => println!("move the pointer to ({x}, {y})"),
+        Ok(Message::ButtonPress(button)) => println!("button pressed: {button:?}"),
+        Ok(Message::ButtonRelease(button)) => println!("button released: {button:?}"),
+        Ok(Message::Wheel { delta_x, delta_y }) => println!("scroll by ({delta_x}, {delta_y})"),
+        Ok(Message::KeyPress(key)) => println!("key pressed: {key:?}"),
+        Ok(Message::KeyRelease(key)) => println!("key released: {key:?}"),
         Ok(Message::Text(content)) => println!("text: {content}"),
+
         // A bad message must not crash the server: report it and keep going.
         Err(error) => eprintln!("ignoring invalid message {text:?}: {error}"),
     }
