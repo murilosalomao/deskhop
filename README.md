@@ -27,13 +27,13 @@ Move your pointer past the edge of one screen and it continues on the next compu
 
 Each step ends in something you can run and observe.
 
-### Phase 0: Foundations
-- **0.1 Environment.** Install Rust (`rustup`) on both Windows machines. Create a Cargo workspace with `core` and `platform` crates.
-- **0.2 Rust basics.** Read chapters 1-6 of *The Rust Book* (ownership, structs, enums, `Result`).
+Legend: ✅ **DONE** · 🟡 **IN PROGRESS** · ⏭️ **SKIPPED**
 
 ### Phase 1: Local capture and injection
-- **1.1 Event logger.** Using `rdev`, print every mouse move, click, scroll, and key press. *Done when:* events show up in the terminal.
-- **1.2 Injection.** A program that moves the mouse and types text by itself. *Done when:* it works reliably on Windows.
+- ✅ **DONE 2026-11-21** ~~**1.1 Event logger.** Using `rdev`, print every mouse move, click, scroll, and key press. *Done when:* events show up in the terminal.~~
+- ✅ **DONE 2026-11-21** ~~**1.2 Injection.** A program that moves the mouse and types text by itself. *Done when:* it works reliably on Windows.~~
+  - Finding: the logger also sees events injected by our own program. The destination machine will need a way to ignore its own injected events, otherwise forwarding them back creates a feedback loop (Phase 3).
+  - Pending idea: read the current cursor position (needs the Win32 `GetCursorPos` call, i.e. `unsafe`), to be done together with the platform trait.
 
 ### Phase 2: Basic networking
 - **2.1 TCP echo.** Client and server with `tokio`; one machine sends a text message, the other prints it.
