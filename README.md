@@ -49,6 +49,7 @@ Legend: ✅ **DONE** · 🟡 **IN PROGRESS** · ⏭️ **SKIPPED**
 
 ### Phase 3: Screen transitions (the core of the project)
 - **3.1 Geometry discovery.** Each machine reports its screen resolutions and DPI scaling.
+  - Later: handle changes after the connection is established, such as either machine changing its resolution or scaling, or adding/removing monitors. Likely approach: each side re-sends its monitor list (a new `Hello`/update message) when the OS signals a display change.
 - **3.2 Fixed layout.** Hard-coded `A | B`. Crossing the right edge of A hands control to B, and vice versa.
 - **3.3 Exclusive capture.** While control is on the other machine, lock the local pointer and suppress local events.
 - **3.4 Keyboard follows mouse.** Keys go to the active machine, including from a keyboard plugged into the client (bidirectional communication).

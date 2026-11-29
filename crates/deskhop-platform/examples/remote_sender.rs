@@ -6,9 +6,9 @@
 //! Run with: cargo run -p deskhop-platform --example remote_sender -- 192.168.3.13:4244
 
 use deskhop_core::Message;
-use deskhop_platform::message_from_event;
+use deskhop_platform::{list_monitors, message_from_event};
 use rdev::{listen, EventType, Key};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::sync::mpsc;
 use std::thread;
@@ -22,7 +22,30 @@ fn main() {
 
     // Send small packets right away instead of waiting to batch them (Nagle's algorithm).
     stream.set_nodelay(true).expect("could not set TCP_NODELAY");
-    println!("Connected to {address}. Forwarding is OFF: press ScrollLock to toggle. Ctrl+C to quit.");
+    println!("Connected to {address}.");
+
+    // Handshake: introduce ourselves first, then read the receiver's hello.
+    let hello = Message::Hello {
+        monitors: list_monitors(),
+    };
+    let line = format!("{}\n", hello.encode());
+    stream
+        .write_all(line.as_bytes())
+        .expect("could not send hello");
+
+    let mut reader = BufReader::new(stream.try_clone().expect("could not clone the connection"));
+    let mut reply = String::new();
+    reader
+        .read_line(&mut reply)
+        .expect("could not read the receiver's hello");
+
+    match Message::decode(reply.trim()) {
+        Ok(Message::Hello { monitors }) => println!("Receiver monitors: {monitors:?}"),
+        Ok(other) => eprintln!("expected a Hello, got {other:?}"),
+        Err(error) => eprintln!("invalid hello {reply:?}: {error}"),
+    }
+
+    println!("Forwarding is OFF: press ScrollLock to toggle. Ctrl+C to quit.");
 
     // A queue between the input hook and the network thread.
     let (sender, receiver) = mpsc::channel::<Message>();

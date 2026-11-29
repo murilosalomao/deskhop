@@ -41,6 +41,7 @@ fn handle_line(text: &str) {
         Ok(Message::KeyPress(key)) => println!("key pressed: {key:?}"),
         Ok(Message::KeyRelease(key)) => println!("key released: {key:?}"),
         Ok(Message::Text(content)) => println!("text: {content}"),
+        Ok(Message::Hello { monitors }) => println!("hello with {} monitor(s): {monitors:?}", monitors.len()),
 
         // A bad message must not crash the server: report it and keep going.
         Err(error) => eprintln!("ignoring invalid message {text:?}: {error}"),

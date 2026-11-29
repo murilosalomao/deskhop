@@ -4,9 +4,9 @@
 //! Listen to other machines: ... --example remote_receiver -- 0.0.0.0:4244
 
 use deskhop_core::Message;
-use deskhop_platform::event_from_message;
+use deskhop_platform::{event_from_message, list_monitors};
 use rdev::simulate;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 
 fn main() {
@@ -20,6 +20,17 @@ fn main() {
     loop {
         let (stream, peer) = listener.accept().expect("could not accept connection");
         println!("Connected: {peer}");
+
+        // Handshake: introduce ourselves first, before reading anything.
+        // `BufReader::new(stream)` takes ownership, so keep a second handle to write with.
+        let mut writer = stream.try_clone().expect("could not clone the connection");
+        let hello = Message::Hello {
+            monitors: list_monitors(),
+        };
+        let line = format!("{}\n", hello.encode());
+        writer
+            .write_all(line.as_bytes())
+            .expect("could not send hello");
 
         for line in BufReader::new(stream).lines() {
             match line {
@@ -35,7 +46,7 @@ fn main() {
     }
 }
 
-/// Decodes one line and, if it is an input event, injects it.
+/// Decodes one line. A `Hello` is printed; an input event is injected.
 fn handle_line(text: &str) {
     let message = match Message::decode(text) {
         Ok(message) => message,
@@ -44,6 +55,11 @@ fn handle_line(text: &str) {
             return;
         }
     };
+
+    if let Message::Hello { monitors } = &message {
+        println!("Sender monitors: {monitors:?}");
+        return;
+    }
 
     if let Some(event) = event_from_message(message) {
         if let Err(error) = simulate(&event) {

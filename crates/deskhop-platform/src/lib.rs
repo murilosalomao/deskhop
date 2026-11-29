@@ -1,8 +1,52 @@
 //! deskhop-platform: translates between operating system input events
 //! (as seen by `rdev`) and deskhop protocol messages.
 
-use deskhop_core::{Key, Message, MouseButton};
+use deskhop_core::{Key, Message, Monitor, MouseButton};
 use rdev::{Button, EventType, Key as RdevKey};
+
+/// Asks Windows for the list of connected monitors and where they sit on the
+/// virtual desktop. This is the only `unsafe` code in the project so far.
+#[cfg(windows)]
+pub fn list_monitors() -> Vec<Monitor> {
+    use windows::Win32::Foundation::{LPARAM, RECT};
+    use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+    use windows::core::BOOL;
+
+    /// Windows calls this once per monitor. `data` carries a pointer to our Vec.
+    unsafe extern "system" fn collect_monitor(
+        _monitor: HMONITOR,
+        _hdc: HDC,
+        rect: *mut RECT,
+        data: LPARAM,
+    ) -> BOOL {
+        // SAFETY: `data` is the pointer to the Vec we passed below, which is
+        // alive for the whole call, and `rect` is valid during the callback.
+        let (monitors, rect) = unsafe { (&mut *(data.0 as *mut Vec<Monitor>), *rect) };
+
+        monitors.push(Monitor {
+            x: rect.left,
+            y: rect.top,
+            width: (rect.right - rect.left) as u32,
+            height: (rect.bottom - rect.top) as u32,
+        });
+
+        BOOL::from(true) // keep enumerating
+    }
+
+    let mut monitors: Vec<Monitor> = Vec::new();
+
+    // SAFETY: the callback only touches `monitors`, which outlives the call.
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(collect_monitor),
+            LPARAM(&mut monitors as *mut Vec<Monitor> as isize),
+        );
+    }
+
+    monitors
+}
 
 /// Translates an OS event into a protocol message.
 /// Returns `None` for events the protocol does not support (yet).
@@ -35,7 +79,7 @@ pub fn event_from_message(message: Message) -> Option<EventType> {
         Message::Wheel { delta_x, delta_y } => Some(EventType::Wheel { delta_x, delta_y }),
         Message::KeyPress(key) => Some(EventType::KeyPress(key_to_rdev(key))),
         Message::KeyRelease(key) => Some(EventType::KeyRelease(key_to_rdev(key))),
-        Message::Text(_) => None,
+        Message::Text(_) | Message::Hello { .. } => None,
     }
 }
 

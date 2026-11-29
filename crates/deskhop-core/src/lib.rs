@@ -19,9 +19,24 @@ pub enum Key {
     Space,
 }
 
+/// One physical screen, placed on the machine's virtual desktop.
+///
+/// `x` and `y` are the top-left corner, in pixels. The main monitor usually
+/// starts at (0, 0); others are placed around it, and can have negative or
+/// offset coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Monitor {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// A message sent between two deskhop machines.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Message {
+    /// Sent when a connection starts: the monitors of the machine that sends it.
+    Hello { monitors: Vec<Monitor> },
     /// The pointer moved to an absolute position.
     MouseMove { x: i32, y: i32 },
     /// A mouse button was pressed.
@@ -64,6 +79,12 @@ mod tests {
             Message::KeyPress(Key::A),
             Message::KeyRelease(Key::Num7),
             Message::Text("hello".to_string()),
+            Message::Hello {
+                monitors: vec![
+                    Monitor { x: 0, y: 0, width: 2560, height: 1080 },
+                    Monitor { x: 2560, y: 264, width: 1920, height: 1080 },
+                ],
+            },
         ];
 
         for original in messages {
