@@ -8,7 +8,7 @@
 //!
 //! WARNING: do NOT run this against a receiver on the same machine.
 //!
-//! Run with: cargo run -p deskhop-platform --example edge_sender -- 192.168.3.20:4244
+//! Run with: cargo run -p deskhop-platform --example edge_sender -- 192.168.1.50:4244
 
 #[cfg(not(windows))]
 fn main() {

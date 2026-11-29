@@ -3,7 +3,7 @@
 //! WARNING: do NOT run this against a receiver on the same machine. The receiver
 //! injects events, this program captures them and sends them again: an endless loop.
 //!
-//! Run with: cargo run -p deskhop-platform --example remote_sender -- 192.168.3.13:4244
+//! Run with: cargo run -p deskhop-platform --example remote_sender -- 192.168.1.50:4244
 
 use deskhop_core::layout::Layout;
 use deskhop_core::Message;

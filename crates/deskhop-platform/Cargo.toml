@@ -2,6 +2,7 @@
 name = "deskhop-platform"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 deskhop-core = { path = "../deskhop-core" }
