@@ -5,7 +5,7 @@
 //!
 //! Run with: cargo run -p deskhop-platform --example remote_sender -- 192.168.1.50:4244
 
-use deskhop_core::layout::Layout;
+use deskhop_core::layout::{Layout, default_remote_origin};
 use deskhop_core::Message;
 use deskhop_platform::{list_monitors, message_from_event};
 use rdev::{listen, EventType, Key};
@@ -61,7 +61,9 @@ fn main() {
     println!("Receiver monitors: {receiver_monitors:?}");
 
     // The receiver sits to the right of this machine.
-    let layout = Layout::new(&list_monitors(), &receiver_monitors)
+    let origin = default_remote_origin(&list_monitors(), &receiver_monitors)
+        .expect("both machines need at least one monitor");
+    let layout = Layout::new(&list_monitors(), &receiver_monitors, origin)
         .expect("both machines need at least one monitor");
 
     // A queue between the input hook and the network thread.

@@ -4,7 +4,7 @@
 //! Once it crosses into the remote machine, it is followed by relative movement
 //! (how far the mouse physically moved), because the local pointer is frozen.
 
-use crate::layout::Layout;
+use crate::layout::{Layout, RemoteStep};
 
 /// Which machine the pointer currently belongs to.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -19,20 +19,21 @@ pub enum Action {
     /// Nothing to do.
     None,
     /// The pointer just entered the remote machine: freeze the local pointer and
-    /// place the remote pointer at (x, y).
+    /// place the remote pointer at (x, y), in the remote machine's coordinates.
     Enter { x: i32, y: i32 },
     /// The remote pointer moved to (x, y), in the remote machine's coordinates.
     MoveRemote { x: i32, y: i32 },
-    /// The pointer came back: unfreeze the local pointer and place it at (x, y).
+    /// The pointer came back: unfreeze the local pointer and place it at (x, y),
+    /// in the local machine's coordinates.
     Leave { x: i32, y: i32 },
 }
 
-/// Tracks the pointer across two machines placed side by side.
+/// Tracks the pointer across two machines.
 #[derive(Debug)]
 pub struct Switcher {
     layout: Layout,
     side: Side,
-    /// Where the remote pointer is, in remote coordinates (only meaningful on `Side::Remote`).
+    /// Where the remote pointer is, in the shared space (only meaningful on `Side::Remote`).
     remote: (i32, i32),
 }
 
@@ -55,17 +56,20 @@ impl Switcher {
     }
 
     /// Feed the local pointer position. Only matters while the pointer is local:
-    /// it detects the pointer touching the edge that leads to the remote machine.
+    /// it detects the pointer reaching a remote screen.
     pub fn local_moved(&mut self, x: i32, y: i32) -> Action {
         if self.side != Side::Local {
             return Action::None;
         }
 
         match self.layout.enter_remote(x, y) {
-            Some((rx, ry)) => {
+            Some((remote_x, remote_y)) => {
                 self.side = Side::Remote;
-                self.remote = (rx, ry);
-                Action::Enter { x: rx, y: ry }
+                self.remote = (x, y);
+                Action::Enter {
+                    x: remote_x,
+                    y: remote_y,
+                }
             }
             None => Action::None,
         }
@@ -78,17 +82,20 @@ impl Switcher {
             return Action::None;
         }
 
-        let remote = self.layout.remote;
-        let x = (self.remote.0 + dx).min(remote.right - 1);
-        let y = (self.remote.1 + dy).clamp(remote.top, remote.bottom - 1);
-
-        if let Some((lx, ly)) = self.layout.leave_remote(x, y) {
-            self.side = Side::Local;
-            return Action::Leave { x: lx, y: ly };
+        match self.layout.step_remote(self.remote, dx, dy) {
+            RemoteStep::Leave { x, y } => {
+                self.side = Side::Local;
+                Action::Leave { x, y }
+            }
+            RemoteStep::Move { x, y } => {
+                self.remote = (x, y);
+                let (remote_x, remote_y) = self.layout.to_remote((x, y));
+                Action::MoveRemote {
+                    x: remote_x,
+                    y: remote_y,
+                }
+            }
         }
-
-        self.remote = (x, y);
-        Action::MoveRemote { x, y }
     }
 }
 
@@ -97,20 +104,21 @@ mod tests {
     use super::*;
     use crate::Monitor;
 
-    /// Local: two monitors (4480 x 1344 in total). Remote: a 1366 x 768 laptop.
+    /// Local: 2560x1080 at (0, 0) and 1920x1080 at (2560, 264). Remote: a 1366x768 laptop
+    /// placed to the right of the second monitor, with its top at y = 0.
     fn switcher() -> Switcher {
         let local = vec![
             Monitor { x: 0, y: 0, width: 2560, height: 1080 },
             Monitor { x: 2560, y: 264, width: 1920, height: 1080 },
         ];
         let remote = vec![Monitor { x: 0, y: 0, width: 1366, height: 768 }];
-        Switcher::new(Layout::new(&local, &remote).unwrap())
+        Switcher::new(Layout::new(&local, &remote, (4480, 0)).unwrap())
     }
 
-    /// A switcher that has already crossed into the remote machine at (1, 300).
+    /// A switcher that has already crossed into the laptop, at (0, 500) on the laptop.
     fn entered() -> Switcher {
         let mut switcher = switcher();
-        assert_eq!(switcher.local_moved(4479, 300), Action::Enter { x: 1, y: 300 });
+        assert_eq!(switcher.local_moved(4480, 500), Action::Enter { x: 0, y: 500 });
         switcher
     }
 
@@ -127,16 +135,23 @@ mod tests {
     }
 
     #[test]
-    fn touching_the_edge_enters_the_remote_machine() {
+    fn reaching_the_remote_screen_enters_the_remote_machine() {
         let switcher = entered();
         assert_eq!(switcher.side(), Side::Remote);
     }
 
     #[test]
+    fn pushing_against_an_edge_where_the_screens_do_not_touch_stays_local() {
+        let mut switcher = switcher();
+        assert_eq!(switcher.local_moved(2560, 100), Action::None);
+        assert_eq!(switcher.side(), Side::Local);
+    }
+
+    #[test]
     fn relative_movement_moves_the_remote_pointer() {
         let mut switcher = entered();
-        assert_eq!(switcher.raw_moved(10, 5), Action::MoveRemote { x: 11, y: 305 });
-        assert_eq!(switcher.raw_moved(10, 5), Action::MoveRemote { x: 21, y: 310 });
+        assert_eq!(switcher.raw_moved(10, 5), Action::MoveRemote { x: 10, y: 505 });
+        assert_eq!(switcher.raw_moved(10, 5), Action::MoveRemote { x: 20, y: 510 });
     }
 
     #[test]
@@ -153,16 +168,26 @@ mod tests {
     }
 
     #[test]
-    fn moving_back_to_the_left_edge_leaves_the_remote_machine() {
+    fn moving_back_over_a_local_screen_leaves_the_remote_machine() {
         let mut switcher = entered();
-        assert_eq!(switcher.raw_moved(-1, 0), Action::Leave { x: 4478, y: 300 });
+        assert_eq!(switcher.raw_moved(-1, 0), Action::Leave { x: 4479, y: 500 });
         assert_eq!(switcher.side(), Side::Local);
+    }
+
+    #[test]
+    fn the_pointer_cannot_leave_where_the_screens_do_not_touch() {
+        let mut switcher = switcher();
+        assert_eq!(switcher.local_moved(4480, 100), Action::Enter { x: 0, y: 100 });
+
+        // At y = 100 there is no local screen beside the laptop.
+        assert_eq!(switcher.raw_moved(-1, 0), Action::MoveRemote { x: 0, y: 100 });
+        assert_eq!(switcher.side(), Side::Remote);
     }
 
     #[test]
     fn local_movement_is_ignored_while_remote() {
         let mut switcher = entered();
-        assert_eq!(switcher.local_moved(4479, 300), Action::None);
+        assert_eq!(switcher.local_moved(4480, 500), Action::None);
         assert_eq!(switcher.side(), Side::Remote);
     }
 
@@ -181,10 +206,10 @@ mod tests {
     }
 
     #[test]
-    fn coming_back_does_not_bounce_into_the_remote_machine_again() {
+    fn coming_back_does_not_enter_the_remote_machine_again() {
         let mut switcher = entered();
-        assert_eq!(switcher.raw_moved(-1, 0), Action::Leave { x: 4478, y: 300 });
-        assert_eq!(switcher.local_moved(4478, 300), Action::None);
+        assert_eq!(switcher.raw_moved(-1, 0), Action::Leave { x: 4479, y: 500 });
+        assert_eq!(switcher.local_moved(4479, 500), Action::None);
         assert_eq!(switcher.side(), Side::Local);
     }
 }

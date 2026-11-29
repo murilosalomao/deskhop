@@ -9,6 +9,11 @@
 //! WARNING: do NOT run this against a receiver on the same machine.
 //!
 //! Run with: cargo run -p deskhop-platform --example edge_sender -- 192.168.1.50:4244
+//!
+//! By default the receiver's screens are placed against the right side of this machine's
+//! screens. To put them somewhere else, add the position of their top-left corner in this
+//! machine's coordinates (it should touch this machine's screens), for example below the
+//! first monitor of a 2560x1080 desktop: ... -- 192.168.1.50:4244 300,1080
 
 #[cfg(not(windows))]
 fn main() {
@@ -18,7 +23,7 @@ fn main() {
 #[cfg(windows)]
 fn main() {
     use deskhop_core::Message;
-    use deskhop_core::layout::Layout;
+    use deskhop_core::layout::{Layout, default_remote_origin};
     use deskhop_core::switcher::{Action, Side, Switcher};
     use deskhop_platform::{list_monitors, message_from_event, set_cursor_pos, watch_raw_mouse};
     use rdev::{grab, EventType, Key};
@@ -62,8 +67,29 @@ fn main() {
     };
     println!("Receiver monitors: {receiver_monitors:?}");
 
-    // The receiver sits to the right of this machine.
-    let layout = Layout::new(&list_monitors(), &receiver_monitors)
+    // Where the receiver's screens sit, in this machine's coordinates: the second command
+    // line argument ("X,Y", the top-left corner of the receiver's screens), or by default
+    // against the right side of this machine's screens.
+    let origin = match std::env::args().nth(2) {
+        Some(text) => {
+            let parsed = text.split_once(',').and_then(|(x, y)| {
+                Some((x.trim().parse::<i32>().ok()?, y.trim().parse::<i32>().ok()?))
+            });
+
+            match parsed {
+                Some(origin) => origin,
+                None => {
+                    eprintln!("expected the position as X,Y (for example 4480,0), got {text:?}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        None => default_remote_origin(&list_monitors(), &receiver_monitors)
+            .expect("both machines need at least one monitor"),
+    };
+    println!("The receiver's screens start at {origin:?} on this machine's desktop.");
+
+    let layout = Layout::new(&list_monitors(), &receiver_monitors, origin)
         .expect("both machines need at least one monitor");
 
     // Network thread: owns the stream and writes every queued message to it.

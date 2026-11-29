@@ -1,9 +1,10 @@
 //! Screen layout math. Pure functions: no operating system calls here.
+//!
+//! All screens live in one shared coordinate space. The local screens keep the coordinates
+//! Windows gives them; the remote screens are moved into that space by an offset, so they
+//! can sit on any side of the local ones.
 
 use crate::Monitor;
-
-/// How close to an edge (in pixels) the pointer must be to count as touching it.
-const EDGE: i32 = 1;
 
 /// A rectangle of pixels. `right` and `bottom` are exclusive.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -23,6 +24,11 @@ impl Rect {
         self.bottom - self.top
     }
 
+    /// True if the point is inside the rectangle.
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        x >= self.left && x < self.right && y >= self.top && y < self.bottom
+    }
+
     /// True if the two rectangles share any area. Rectangles that only touch
     /// along an edge do not intersect.
     pub fn intersects(&self, other: &Rect) -> bool {
@@ -30,6 +36,23 @@ impl Rect {
             && other.left < self.right
             && self.top < other.bottom
             && other.top < self.bottom
+    }
+
+    /// The point of this rectangle that is closest to (x, y).
+    fn closest_point_to(&self, x: i32, y: i32) -> (i32, i32) {
+        (
+            x.clamp(self.left, self.right - 1),
+            y.clamp(self.top, self.bottom - 1),
+        )
+    }
+
+    fn moved_by(&self, dx: i32, dy: i32) -> Rect {
+        Rect {
+            left: self.left + dx,
+            top: self.top + dy,
+            right: self.right + dx,
+            bottom: self.bottom + dy,
+        }
     }
 }
 
@@ -43,6 +66,148 @@ impl Monitor {
             bottom: self.y + self.height as i32,
         }
     }
+}
+
+/// The smallest rectangle that contains every monitor, or `None` if there are none.
+pub fn bounds(monitors: &[Monitor]) -> Option<Rect> {
+    let first = monitors.first()?;
+    let mut rect = first.rect();
+
+    for monitor in monitors {
+        let other = monitor.rect();
+        rect.left = rect.left.min(other.left);
+        rect.top = rect.top.min(other.top);
+        rect.right = rect.right.max(other.right);
+        rect.bottom = rect.bottom.max(other.bottom);
+    }
+
+    Some(rect)
+}
+
+/// What happened when the remote pointer was moved. Positions are in the shared space.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RemoteStep {
+    /// The pointer is now at (x, y), still on a remote screen.
+    Move { x: i32, y: i32 },
+    /// The pointer moved onto a local screen, at (x, y).
+    Leave { x: i32, y: i32 },
+}
+
+/// Where the screens of both machines sit, in one shared coordinate space.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layout {
+    local: Vec<Rect>,
+    /// The remote screens, already moved into the shared space.
+    remote: Vec<Rect>,
+    /// Add this to a position on the remote machine to get the shared position.
+    offset: (i32, i32),
+}
+
+impl Layout {
+    /// Builds a layout. `remote_origin` is where the top-left corner of the remote machine's
+    /// screens (taken together) sits in the shared space.
+    pub fn new(
+        local: &[Monitor],
+        remote: &[Monitor],
+        remote_origin: (i32, i32),
+    ) -> Option<Layout> {
+        bounds(local)?;
+        let remote_bounds = bounds(remote)?;
+        let offset = (
+            remote_origin.0 - remote_bounds.left,
+            remote_origin.1 - remote_bounds.top,
+        );
+
+        Some(Layout {
+            local: local.iter().map(Monitor::rect).collect(),
+            remote: remote
+                .iter()
+                .map(|monitor| monitor.rect().moved_by(offset.0, offset.1))
+                .collect(),
+            offset,
+        })
+    }
+
+    pub fn local(&self) -> &[Rect] {
+        &self.local
+    }
+
+    pub fn remote(&self) -> &[Rect] {
+        &self.remote
+    }
+
+    /// A position on the remote machine, in the shared space.
+    pub fn to_shared(&self, remote_position: (i32, i32)) -> (i32, i32) {
+        (
+            remote_position.0 + self.offset.0,
+            remote_position.1 + self.offset.1,
+        )
+    }
+
+    /// A position in the shared space, on the remote machine.
+    pub fn to_remote(&self, shared_position: (i32, i32)) -> (i32, i32) {
+        (
+            shared_position.0 - self.offset.0,
+            shared_position.1 - self.offset.1,
+        )
+    }
+
+    /// If the local pointer, at (x, y) in the shared space, is on a remote screen, returns
+    /// where that is on the remote machine.
+    ///
+    /// The hook reports the position the mouse tried to reach, which can be just past the
+    /// edge of the local screens: that is how pushing against an edge lands on the screen next to it.
+    pub fn enter_remote(&self, x: i32, y: i32) -> Option<(i32, i32)> {
+        self.remote
+            .iter()
+            .any(|screen| screen.contains(x, y))
+            .then(|| self.to_remote((x, y)))
+    }
+
+    /// Moves the remote pointer, at `from` in the shared space, by (dx, dy).
+    ///
+    /// Landing on a local screen leaves the remote machine. Landing anywhere else keeps the
+    /// pointer on the nearest remote screen, so it cannot cross where the screens do not touch.
+    pub fn step_remote(&self, from: (i32, i32), dx: i32, dy: i32) -> RemoteStep {
+        let target = (from.0 + dx, from.1 + dy);
+
+        if self
+            .local
+            .iter()
+            .any(|screen| screen.contains(target.0, target.1))
+        {
+            return RemoteStep::Leave {
+                x: target.0,
+                y: target.1,
+            };
+        }
+
+        let (x, y) = self
+            .remote
+            .iter()
+            .map(|screen| screen.closest_point_to(target.0, target.1))
+            .min_by_key(|(x, y)| {
+                let (distance_x, distance_y) = ((x - target.0) as i64, (y - target.1) as i64);
+                distance_x * distance_x + distance_y * distance_y
+            })
+            .unwrap_or(from);
+
+        RemoteStep::Move { x, y }
+    }
+}
+
+/// Where to put the remote screens by default: against the local screens, to the right.
+pub fn default_remote_origin(local: &[Monitor], remote: &[Monitor]) -> Option<(i32, i32)> {
+    let local_bounds = bounds(local)?;
+    let remote_bounds = bounds(remote)?;
+    let local_rects: Vec<Rect> = local.iter().map(Monitor::rect).collect();
+
+    Some(snap_to_edges(
+        &local_rects,
+        remote_bounds.width(),
+        remote_bounds.height(),
+        (local_bounds.right, local_bounds.top),
+    ))
 }
 
 /// How close (in pixels) two edges must be to snap into alignment.
@@ -110,72 +275,11 @@ fn align(start: i32, size: i32, low: i32, high: i32) -> i32 {
     }
 }
 
-/// The smallest rectangle that contains every monitor, or `None` if there are none.
-pub fn bounds(monitors: &[Monitor]) -> Option<Rect> {
-    let first = monitors.first()?;
-    let mut rect = Rect {
-        left: first.x,
-        top: first.y,
-        right: first.x + first.width as i32,
-        bottom: first.y + first.height as i32,
-    };
-
-    for monitor in monitors {
-        rect.left = rect.left.min(monitor.x);
-        rect.top = rect.top.min(monitor.y);
-        rect.right = rect.right.max(monitor.x + monitor.width as i32);
-        rect.bottom = rect.bottom.max(monitor.y + monitor.height as i32);
-    }
-
-    Some(rect)
-}
-
-/// Two machines side by side: the remote one sits to the right of the local one.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Layout {
-    pub local: Rect,
-    pub remote: Rect,
-}
-
-impl Layout {
-    /// Builds a layout from the monitors of both machines.
-    pub fn new(local: &[Monitor], remote: &[Monitor]) -> Option<Layout> {
-        Some(Layout {
-            local: bounds(local)?,
-            remote: bounds(remote)?,
-        })
-    }
-
-    /// If the pointer (in local coordinates) touches the right edge of the local
-    /// screens, returns where it should appear on the remote machine.
-    ///
-    /// The vertical position is kept, but clamped to the remote screen height.
-    pub fn enter_remote(&self, x: i32, y: i32) -> Option<(i32, i32)> {
-        if x < self.local.right - EDGE {
-            return None;
-        }
-
-        let offset = (y - self.local.top).clamp(0, self.remote.height() - 1);
-        // One pixel inside, so it does not immediately count as touching the edge again.
-        Some((self.remote.left + EDGE, self.remote.top + offset))
-    }
-
-    /// If the pointer (in remote coordinates) touches the left edge of the remote
-    /// screens, returns where it should appear on the local machine.
-    pub fn leave_remote(&self, x: i32, y: i32) -> Option<(i32, i32)> {
-        if x > self.remote.left + EDGE - 1 {
-            return None;
-        }
-
-        let offset = (y - self.remote.top).clamp(0, self.local.height() - 1);
-        Some((self.local.right - EDGE - 1, self.local.top + offset))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// This machine: 2560x1080 at (0, 0) and 1920x1080 at (2560, 264).
     fn two_monitors() -> Vec<Monitor> {
         vec![
             Monitor { x: 0, y: 0, width: 2560, height: 1080 },
@@ -191,6 +295,34 @@ mod tests {
         vec![Rect { left: 0, top: 0, right: 1920, bottom: 1080 }]
     }
 
+    /// The laptop placed to the right of the second monitor, top at y = 0.
+    fn laptop_on_the_right() -> Layout {
+        Layout::new(&two_monitors(), &laptop(), (4480, 0)).unwrap()
+    }
+
+    // --- rectangles and bounds ---
+
+    #[test]
+    fn bounds_cover_all_monitors() {
+        let rect = bounds(&two_monitors()).unwrap();
+        assert_eq!(rect, Rect { left: 0, top: 0, right: 4480, bottom: 1344 });
+    }
+
+    #[test]
+    fn no_monitors_means_no_bounds() {
+        assert_eq!(bounds(&[]), None);
+    }
+
+    #[test]
+    fn a_point_is_inside_a_rectangle_except_on_its_right_and_bottom_edges() {
+        let rect = Rect { left: 0, top: 0, right: 10, bottom: 10 };
+        assert!(rect.contains(0, 0));
+        assert!(rect.contains(9, 9));
+        assert!(!rect.contains(10, 5));
+        assert!(!rect.contains(5, 10));
+        assert!(!rect.contains(-1, 5));
+    }
+
     #[test]
     fn touching_rectangles_do_not_intersect() {
         let a = Rect { left: 0, top: 0, right: 100, bottom: 100 };
@@ -198,6 +330,112 @@ mod tests {
         let c = Rect { left: 99, top: 0, right: 200, bottom: 100 };
         assert!(!a.intersects(&b));
         assert!(a.intersects(&c));
+    }
+
+    // --- entering the remote machine ---
+
+    #[test]
+    fn pushing_past_the_edge_onto_the_remote_screen_enters_it() {
+        // The hook reports x = 4480: one pixel past the second monitor, on the laptop.
+        let layout = laptop_on_the_right();
+        assert_eq!(layout.enter_remote(4480, 500), Some((0, 500)));
+    }
+
+    #[test]
+    fn the_middle_of_a_local_screen_does_not_enter() {
+        assert_eq!(laptop_on_the_right().enter_remote(4000, 500), None);
+    }
+
+    #[test]
+    fn pushing_against_an_edge_where_the_screens_do_not_touch_does_not_enter() {
+        // x = 2560 at y = 100 is past the first monitor, but nothing is there.
+        assert_eq!(laptop_on_the_right().enter_remote(2560, 100), None);
+    }
+
+    #[test]
+    fn the_remote_machine_can_be_on_the_left() {
+        let layout = Layout::new(&two_monitors(), &laptop(), (-1366, 100)).unwrap();
+        assert_eq!(layout.enter_remote(-1, 150), Some((1365, 50)));
+    }
+
+    #[test]
+    fn the_remote_machine_can_be_below() {
+        let layout = Layout::new(&two_monitors(), &laptop(), (300, 1080)).unwrap();
+        assert_eq!(layout.enter_remote(300, 1080), Some((0, 0)));
+    }
+
+    #[test]
+    fn a_remote_machine_with_two_monitors_is_entered_through_either() {
+        let remote = vec![
+            Monitor { x: 0, y: 0, width: 1366, height: 768 },
+            Monitor { x: 1366, y: 100, width: 1920, height: 1080 },
+        ];
+        let layout = Layout::new(&two_monitors(), &remote, (4480, 0)).unwrap();
+
+        // Both remote monitors count as screens.
+        assert_eq!(layout.enter_remote(4480, 150), Some((0, 150)));
+        assert_eq!(layout.enter_remote(4480 + 1400, 150), Some((1400, 150)));
+
+        // The corner above the second remote monitor (it starts at y = 100) is not a screen.
+        assert_eq!(layout.enter_remote(4480 + 1400, 50), None);
+    }
+
+    // --- moving the remote pointer ---
+
+    #[test]
+    fn moving_inside_the_remote_screen_stays_remote() {
+        let layout = laptop_on_the_right();
+        // Remote position (0, 500) is (4480, 500) in the shared space.
+        assert_eq!(
+            layout.step_remote((4480, 500), 10, 5),
+            RemoteStep::Move { x: 4490, y: 505 }
+        );
+    }
+
+    #[test]
+    fn the_remote_pointer_is_held_inside_the_remote_screens() {
+        let layout = laptop_on_the_right();
+        assert_eq!(
+            layout.step_remote((4480, 500), 5000, 5000),
+            RemoteStep::Move { x: 4480 + 1365, y: 767 }
+        );
+    }
+
+    #[test]
+    fn moving_back_onto_a_local_screen_leaves() {
+        let layout = laptop_on_the_right();
+        assert_eq!(
+            layout.step_remote((4480, 500), -1, 0),
+            RemoteStep::Leave { x: 4479, y: 500 }
+        );
+    }
+
+    #[test]
+    fn moving_back_where_the_screens_do_not_touch_stays_remote() {
+        // At y = 100 there is no local screen next to the laptop (the second monitor
+        // starts at y = 264), so the pointer cannot go back through there.
+        let layout = laptop_on_the_right();
+        assert_eq!(
+            layout.step_remote((4480, 100), -1, 0),
+            RemoteStep::Move { x: 4480, y: 100 }
+        );
+    }
+
+    #[test]
+    fn leaving_does_not_enter_again_at_once() {
+        let layout = laptop_on_the_right();
+        let RemoteStep::Leave { x, y } = layout.step_remote((4480, 500), -1, 0) else {
+            panic!("expected to leave");
+        };
+        assert_eq!(layout.enter_remote(x, y), None);
+    }
+
+    // --- default placement and snapping ---
+
+    #[test]
+    fn by_default_the_remote_screens_go_to_the_right() {
+        let origin = default_remote_origin(&two_monitors(), &laptop()).unwrap();
+        assert_eq!(origin, (4480, 0));
     }
 
     #[test]
@@ -248,51 +486,5 @@ mod tests {
         let placed = Rect { left: x, top: y, right: x + 1366, bottom: y + 768 };
 
         assert!(local.iter().all(|screen| !screen.intersects(&placed)));
-    }
-
-    #[test]
-    fn bounds_cover_all_monitors() {
-        let rect = bounds(&two_monitors()).unwrap();
-        assert_eq!(rect, Rect { left: 0, top: 0, right: 4480, bottom: 1344 });
-    }
-
-    #[test]
-    fn no_monitors_means_no_bounds() {
-        assert_eq!(bounds(&[]), None);
-    }
-
-    #[test]
-    fn touching_the_right_edge_enters_the_remote_screen() {
-        let layout = Layout::new(&two_monitors(), &laptop()).unwrap();
-        assert_eq!(layout.enter_remote(4479, 300), Some((1, 300)));
-    }
-
-    #[test]
-    fn the_vertical_position_is_clamped_to_the_remote_height() {
-        let layout = Layout::new(&two_monitors(), &laptop()).unwrap();
-        assert_eq!(layout.enter_remote(4479, 1200), Some((1, 767)));
-    }
-
-    #[test]
-    fn the_middle_of_the_screen_does_not_enter() {
-        let layout = Layout::new(&two_monitors(), &laptop()).unwrap();
-        assert_eq!(layout.enter_remote(4000, 300), None);
-    }
-
-    #[test]
-    fn touching_the_left_edge_of_the_remote_screen_comes_back() {
-        let layout = Layout::new(&two_monitors(), &laptop()).unwrap();
-        assert_eq!(layout.leave_remote(0, 300), Some((4478, 300)));
-    }
-
-    #[test]
-    fn crossing_does_not_bounce_back_immediately() {
-        let layout = Layout::new(&two_monitors(), &laptop()).unwrap();
-
-        let (x, y) = layout.enter_remote(4479, 300).unwrap();
-        assert_eq!(layout.leave_remote(x, y), None);
-
-        let (x, y) = layout.leave_remote(0, 300).unwrap();
-        assert_eq!(layout.enter_remote(x, y), None);
     }
 }

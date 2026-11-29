@@ -40,7 +40,7 @@ Windows Firewall will ask whether to allow it; allow the network type you are on
 cargo run -p deskhop-platform --example edge_sender -- 192.168.1.50:4244
 ```
 
-Push the pointer against the right edge of the sender's screens to cross, and against the left edge of the receiver's screen to come back. Press **ScrollLock** at any time to force the pointer back (emergency exit); **Ctrl+C** stops the program.
+By default the receiver's screens are placed against the right side of the sender's screens: push the pointer against the right edge to cross, and against the left edge of the receiver's screen to come back. To place them elsewhere, add the position of their top-left corner on the sender's desktop, for example `192.168.1.50:4244 300,1080` to put them below a monitor that starts at (0, 0) and is 1080 pixels tall. Press **ScrollLock** at any time to force the pointer back (emergency exit); **Ctrl+C** stops the program.
 
 Never run the sender against a receiver on the same machine: the receiver's injected events would be captured and sent again, forever.
 
@@ -168,8 +168,9 @@ A window that shows every connected screen, like the Windows display settings: t
 - ✅ ~~3.4b (U2): show the remote monitors and make them draggable, with snapping to the edges of the local monitors.~~ <sub><i>done on Nov. 29th, 2026</i></sub> The snapping logic is `snap_to_edges` in the core (pure and unit tested): it picks the nearest position that touches a local screen without overlapping any, aligning edges when they are close. The remote screen is still a fixed 1366x768 placeholder (it will come from the `Hello` message), and dragging does not change how the pointer crosses yet (3.4d).
 - ✅ ~~3.4c (U3): draw the local pointer as a small dot, live.~~ <sub><i>done on Nov. 29th, 2026</i></sub> `cursor_pos()` in the platform layer (Win32 `GetCursorPos`) is queried every frame and drawn with the same coordinate conversion as the monitors; the window asks egui for a new frame every 16 ms so the dot keeps following the pointer.
   - Note: the window and `list_monitors` run in the same process, so their coordinates agree. If the Windows display scaling is not 100%, the sender's hook may see different coordinates than the window; check this when the two are integrated.
-- 3.4d (U4): generalize `Layout` in the core (any side, any offset), with unit tests; the sender uses it, so dragging in the UI changes how the pointer really crosses.
-- 3.4e (U5): also show the remote pointer, and save the layout to a file (this also delivers part of 4.2).
+- ✅ ~~3.4d (U4)~~ <sub><i>done on Nov. 29th, 2026</i></sub> Verified between two notebooks, with the receiver to the right (the default), below a monitor, and across a gap where the screens do not touch (it does not cross there). Pushing slowly and quickly both cross, so relying on the hook's overshoot works. Generalize `Layout` and `Switcher` in the core, with unit tests, and make `edge_sender` use them. The remote screens get a position in the same coordinate space as the local ones; crossing becomes a geometric question: the pointer enters when its reported position (the hook reports the position the mouse *tried* to reach, past the edge) lands on a remote screen, and leaves when the remote pointer lands on a local screen. The remote machine can then be on any side and at any offset, with several monitors, and it can only be crossed into where the screens touch. The position of the remote screens comes from a command line argument for now.
+- 3.4e: integrate the sender into `deskhop-app`, so dragging the remote screen in the window changes how the pointer crosses, live.
+- 3.4f (U5): also show the remote pointer, and save the layout to a file (this also delivers part of 4.2).
 
 </details>
 
@@ -197,7 +198,7 @@ Configurable mappings and media keys.
 <details>
 <summary>⬜ <b>4.2</b> Config file</summary>
 
-TOML layout supporting three or more screens, including external monitors. (Saving the layout from the editor, 3.4e, already covers the basic case.)
+TOML layout supporting three or more screens, including external monitors. (Saving the layout from the editor, 3.4f, already covers the basic case.)
 
 </details>
 
