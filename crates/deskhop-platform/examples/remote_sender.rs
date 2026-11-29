@@ -5,6 +5,7 @@
 //!
 //! Run with: cargo run -p deskhop-platform --example remote_sender -- 192.168.3.13:4244
 
+use deskhop_core::layout::Layout;
 use deskhop_core::Message;
 use deskhop_platform::{list_monitors, message_from_event};
 use rdev::{listen, EventType, Key};
@@ -12,6 +13,13 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::sync::mpsc;
 use std::thread;
+
+/// Which machine the pointer currently belongs to.
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Local,
+    Remote,
+}
 
 fn main() {
     let address = std::env::args()
@@ -39,13 +47,22 @@ fn main() {
         .read_line(&mut reply)
         .expect("could not read the receiver's hello");
 
-    match Message::decode(reply.trim()) {
-        Ok(Message::Hello { monitors }) => println!("Receiver monitors: {monitors:?}"),
-        Ok(other) => eprintln!("expected a Hello, got {other:?}"),
-        Err(error) => eprintln!("invalid hello {reply:?}: {error}"),
-    }
+    let receiver_monitors = match Message::decode(reply.trim()) {
+        Ok(Message::Hello { monitors }) => monitors,
+        Ok(other) => {
+            eprintln!("expected a Hello, got {other:?}");
+            std::process::exit(1);
+        }
+        Err(error) => {
+            eprintln!("invalid hello {reply:?}: {error}");
+            std::process::exit(1);
+        }
+    };
+    println!("Receiver monitors: {receiver_monitors:?}");
 
-    println!("Forwarding is OFF: press ScrollLock to toggle. Ctrl+C to quit.");
+    // The receiver sits to the right of this machine.
+    let layout = Layout::new(&list_monitors(), &receiver_monitors)
+        .expect("both machines need at least one monitor");
 
     // A queue between the input hook and the network thread.
     let (sender, receiver) = mpsc::channel::<Message>();
@@ -64,10 +81,28 @@ fn main() {
     });
 
     let mut forwarding: bool = false;
+    let mut side = Side::Local;
 
-    // The hook closure owns `sender` and `forwarding` (`move`) and runs once per event.
+    // The hook closure owns `sender`, `forwarding` and `side` (`move`) and runs once per event.
     // It must return quickly: it only puts messages in the queue.
     let result = listen(move |event| {
+        // Step 3.2: only WATCH for the pointer crossing the edge. Nothing is redirected yet.
+        if let EventType::MouseMove { x, y } = event.event_type {
+            let touching_edge = layout.enter_remote(x as i32, y as i32);
+
+            match (side, touching_edge) {
+                (Side::Local, Some((rx, ry))) => {
+                    println!("ENTER remote at ({rx}, {ry}) [raw pointer: {x}, {y}]");
+                    side = Side::Remote;
+                }
+                (Side::Remote, None) => {
+                    println!("LEAVE: back on the local screen");
+                    side = Side::Local;
+                }
+                _ => {}
+            }
+        }
+
         if event.event_type == EventType::KeyPress(Key::ScrollLock) {
             forwarding = !forwarding;
             println!("Forwarding: {}", if forwarding { "ON" } else { "OFF" });

@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod layout;
+
 /// A mouse button.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum MouseButton {

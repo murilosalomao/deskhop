@@ -48,10 +48,14 @@ Legend: ✅ **DONE** · 🟡 **IN PROGRESS** · ⏭️ **SKIPPED**
   - Never run the sender against a receiver on the same machine: the receiver's injected events would be captured and sent again, forever.
 
 ### Phase 3: Screen transitions (the core of the project)
-- **3.1 Geometry discovery.** Each machine reports its screen resolutions and DPI scaling.
+- ✅ **DONE 2026-11-29** ~~**3.1 Geometry discovery.** Each machine reports its screen resolutions and DPI scaling.~~ `Monitor` type and `Message::Hello` in the core; `list_monitors()` asks Windows for every monitor and its position on the virtual desktop (the first `unsafe` code, confined to one function); sender and receiver exchange a `Hello` right after connecting. Verified between two notebooks: 2 monitors (2560x1080 + 1920x1080, the second offset by 264 px) and 1 monitor (1366x768).
+  - Finding: `rdev::display_size()` only reports the primary monitor, so the real monitor list needs the Win32 API.
   - Later: handle changes after the connection is established, such as either machine changing its resolution or scaling, or adding/removing monitors. Likely approach: each side re-sends its monitor list (a new `Hello`/update message) when the OS signals a display change.
-- **3.2 Fixed layout.** Hard-coded `A | B`. Crossing the right edge of A hands control to B, and vice versa.
-- **3.3 Exclusive capture.** While control is on the other machine, lock the local pointer and suppress local events.
+- ✅ **DONE 2026-11-29** ~~**3.2 Fixed layout.** Hard-coded `A | B`. Crossing the right edge of A hands control to B, and vice versa.~~ Scope adjusted: the layout math lives in `deskhop-core` (`layout` module: `bounds`, `Layout::enter_remote`/`leave_remote`, unit tested, including a test that a crossing never bounces straight back), and the sender detects the crossing and prints `ENTER`/`LEAVE`. The real hand-off moved to 3.3, because it cannot work without relative movement and exclusive capture: Windows clamps the cursor at the screen edge, so absolute positions stop changing there.
+  - Decision: when the screens have different heights, the vertical position is clamped to the remote height (option B). Refine later: block crossing where the screens do not overlap (option A) or scale proportionally (option C).
+  - Finding: the low-level mouse hook can report positions outside any screen (for example `y` above the top of a monitor) when the pointer is pushed against an edge, so absolute hook coordinates are not fully reliable near edges.
+  - Limitation: only a layout with the remote machine to the right of the local one; `LEAVE` currently just means "moved away from the edge" until relative tracking exists.
+- **3.3 Exclusive capture and real hand-off.** While control is on the other machine, lock the local pointer, suppress local events, and track relative movement to move the remote pointer. Then the real `ENTER`/`LEAVE` switch replaces the ScrollLock toggle.
 - **3.4 Keyboard follows mouse.** Keys go to the active machine, including from a keyboard plugged into the client (bidirectional communication).
 
 ### Phase 4: Daily-use features
