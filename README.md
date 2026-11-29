@@ -37,10 +37,15 @@ Legend: ✅ **DONE** · 🟡 **IN PROGRESS** · ⏭️ **SKIPPED**
 
 ### Phase 2: Basic networking
 - ✅ **DONE 2026-11-21** ~~**2.1 TCP echo.** Client and server using the standard library (`std::net`, blocking I/O with threads); one machine sends a text message, the other prints it.~~ Verified between two Windows notebooks. `tokio`/async is deferred until there is a real need for it.
-- 🟡 **IN PROGRESS** **2.2 Event protocol.** Define a `Message` enum (MouseMove, Click, Scroll, Key) and serialize it with `serde`.
-  - ✅ **DONE 2026-11-21**: `Message` enum with `MouseMove` and `Text`, serialized as JSON lines; server decodes each line and ignores invalid ones (tested on localhost).
-  - Pending: add click, scroll, and key variants; decide whether to switch from JSON to a binary format (`bincode`) if size or speed matters.
-- **2.3 Raw remote control.** Machine A captures events, machine B injects them, with a hotkey to toggle. No screen edges yet. *Milestone: one mouse controls two computers.*
+- ✅ **DONE 2026-11-22** ~~**2.2 Event protocol.** Define a `Message` enum (MouseMove, Click, Scroll, Key) and serialize it with `serde`.~~ `Message` covers mouse move, buttons, wheel, and keys (letters, digits, space), serialized as JSON lines. The core has its own `Key` and `MouseButton` types, so it does not depend on `rdev`; `deskhop-platform` translates between the two. Invalid messages are ignored instead of crashing the receiver.
+  - Follow-up: modifier keys (Shift, Ctrl, Alt) and the rest of the keyboard are not in the protocol yet.
+  - Follow-up: JSON is readable and fast enough for now; revisit a binary format (`bincode`) only if measurements show a need.
+- ✅ **DONE 2026-11-29** ~~**2.3 Raw remote control.** Machine A captures events, machine B injects them, with a hotkey to toggle. No screen edges yet. *Milestone: one mouse controls two computers.*~~ `remote_sender` and `remote_receiver` examples: one mouse and keyboard controlling a second Windows notebook over Wi-Fi (clicks, drags, typing). ScrollLock toggles forwarding (starts OFF). `TCP_NODELAY` and single-write messages keep movement smooth, and the network write runs on its own thread, fed by a channel, so a slow network cannot freeze the local input hook.
+  - Known limitation: coordinates are absolute, so the pointer is offset when the two screens have different resolutions (Phase 3.1).
+  - Follow-up: stuck input. If forwarding is turned off while a mouse button or key is held, the receiver never gets the release and keeps it pressed (reproduced with the left mouse button: the next movement becomes a drag). Fix: track pressed keys/buttons on the sender and send a release for each when forwarding turns off; the receiver should also release everything when the connection drops.
+  - Follow-up: the sender exits when the connection is lost; automatic reconnection comes in Phase 4.4.
+  - Follow-up: the channel between hook and network thread is unbounded. If the network stalls, stale mouse moves pile up; consider dropping old `MouseMove` messages (never key or button events).
+  - Never run the sender against a receiver on the same machine: the receiver's injected events would be captured and sent again, forever.
 
 ### Phase 3: Screen transitions (the core of the project)
 - **3.1 Geometry discovery.** Each machine reports its screen resolutions and DPI scaling.
