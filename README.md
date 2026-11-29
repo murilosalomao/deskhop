@@ -57,7 +57,7 @@ Legend: ✅ done · 🟡 in progress · ⬜ planned
 <details>
 <summary>✅ <s><b>1.1</b> Event logger</s></summary>
 
-<sub><i>done on 2026-11-21</i></sub>
+<sub><i>done on Nov. 21st, 2026</i></sub>
 
 Using `rdev`, print every mouse move, click, scroll, and key press. *Done when:* events show up in the terminal.
 
@@ -66,12 +66,12 @@ Using `rdev`, print every mouse move, click, scroll, and key press. *Done when:*
 <details>
 <summary>✅ <s><b>1.2</b> Injection</s></summary>
 
-<sub><i>done on 2026-11-21</i></sub>
+<sub><i>done on Nov. 21st, 2026</i></sub>
 
 A program that moves the mouse and types text by itself. *Done when:* it works reliably on Windows.
 
 - Finding: the logger also sees events injected by our own program. The destination machine will need a way to ignore its own injected events, otherwise forwarding them back creates a feedback loop (Phase 3).
-- Pending idea: read the current cursor position (needs the Win32 `GetCursorPos` call, i.e. `unsafe`), to be done together with the platform trait.
+- Pending idea: read the current cursor position (needs the Win32 `GetCursorPos` call, i.e. `unsafe`). Done in 3.4c as `cursor_pos()`.
 
 </details>
 
@@ -80,7 +80,7 @@ A program that moves the mouse and types text by itself. *Done when:* it works r
 <details>
 <summary>✅ <s><b>2.1</b> TCP echo</s></summary>
 
-<sub><i>done on 2026-11-21</i></sub>
+<sub><i>done on Nov. 21st, 2026</i></sub>
 
 Client and server using the standard library (`std::net`, blocking I/O with threads); one machine sends a text message, the other prints it. Verified between two Windows notebooks. `tokio`/async is deferred until there is a real need for it.
 
@@ -89,7 +89,7 @@ Client and server using the standard library (`std::net`, blocking I/O with thre
 <details>
 <summary>✅ <s><b>2.2</b> Event protocol</s></summary>
 
-<sub><i>done on 2026-11-22</i></sub>
+<sub><i>done on Nov. 22nd, 2026</i></sub>
 
 A `Message` enum (MouseMove, Click, Scroll, Key) serialized with `serde`. `Message` covers mouse move, buttons, wheel, and keys (letters, digits, space), serialized as JSON lines. The core has its own `Key` and `MouseButton` types, so it does not depend on `rdev`; `deskhop-platform` translates between the two. Invalid messages are ignored instead of crashing the receiver.
 
@@ -101,7 +101,7 @@ A `Message` enum (MouseMove, Click, Scroll, Key) serialized with `serde`. `Messa
 <details>
 <summary>✅ <s><b>2.3</b> Raw remote control</s></summary>
 
-<sub><i>done on 2026-11-29</i></sub>
+<sub><i>done on Nov. 29th, 2026</i></sub>
 
 Machine A captures events, machine B injects them, with a hotkey to toggle. No screen edges yet. *Milestone: one mouse controls two computers.*
 
@@ -120,7 +120,7 @@ Machine A captures events, machine B injects them, with a hotkey to toggle. No s
 <details>
 <summary>✅ <s><b>3.1</b> Geometry discovery</s></summary>
 
-<sub><i>done on 2026-11-29</i></sub>
+<sub><i>done on Nov. 29th, 2026</i></sub>
 
 Each machine reports its screen resolutions and positions. `Monitor` type and `Message::Hello` in the core; `list_monitors()` asks Windows for every monitor and its position on the virtual desktop (the first `unsafe` code, confined to one function); sender and receiver exchange a `Hello` right after connecting. Verified between two notebooks: 2 monitors (2560x1080 + 1920x1080, the second offset by 264 px) and 1 monitor (1366x768).
 
@@ -132,7 +132,7 @@ Each machine reports its screen resolutions and positions. `Monitor` type and `M
 <details>
 <summary>✅ <s><b>3.2</b> Fixed layout</s></summary>
 
-<sub><i>done on 2026-11-29</i></sub>
+<sub><i>done on Nov. 29th, 2026</i></sub>
 
 Hard-coded `A | B`. Scope adjusted: the layout math lives in `deskhop-core` (`layout` module: `bounds`, `Layout::enter_remote`/`leave_remote`, unit tested, including a test that a crossing never bounces straight back), and the sender detects the crossing and prints `ENTER`/`LEAVE`. The real hand-off moved to 3.3, because it cannot work without relative movement and exclusive capture: Windows clamps the cursor at the screen edge, so absolute positions stop changing there.
 
@@ -145,7 +145,7 @@ Hard-coded `A | B`. Scope adjusted: the layout math lives in `deskhop-core` (`la
 <details>
 <summary>✅ <s><b>3.3</b> Exclusive capture and real hand-off</s></summary>
 
-<sub><i>done on 2026-11-29</i></sub>
+<sub><i>done on Nov. 29th, 2026</i></sub>
 
 While control is on the other machine, lock the local pointer, suppress local events, and track relative movement to move the remote pointer. Verified between two notebooks: pushing the pointer against the right edge enters the receiver, the local pointer freezes, the mouse (movement, buttons, wheel) drives the remote pointer, and pushing back against the receiver's left edge returns to the local screen. ScrollLock is now only an emergency exit that forces the pointer back.
 
@@ -164,9 +164,10 @@ While control is on the other machine, lock the local pointer, suppress local ev
 A window that shows every connected screen, like the Windows display settings: the local monitors stay fixed, the remote machine's monitors can be dragged (with snapping to edges), and small dots show the live pointer. Built with `egui`/`eframe` (pure Rust, immediate mode) in the same program as the sender: the window runs on the main thread while the input hook and Raw Input threads feed shared state.
 
 - Prerequisite in the core: generalize `Layout`. Today the remote machine can only sit to the right, top-aligned. The new model places every monitor of both machines in one shared coordinate space, so the remote machine can be on any side and at any offset, and the pointer crosses between neighbouring *monitors* (this also settles the "option A" refinement of 3.2: no crossing where screens do not touch).
-- ✅ ~~3.4a (U1): an egui window that draws the local monitors from `list_monitors`, scaled to fit. No network.~~ <sub><i>done on 2026-11-29</i></sub>
-- ✅ ~~3.4b (U2): show the remote monitors and make them draggable, with snapping to the edges of the local monitors.~~ <sub><i>done on 2026-11-29</i></sub> The snapping logic is `snap_to_edges` in the core (pure and unit tested): it picks the nearest position that touches a local screen without overlapping any, aligning edges when they are close. The remote screen is still a fixed 1366x768 placeholder (it will come from the `Hello` message), and dragging does not change how the pointer crosses yet (3.4d).
-- 3.4c (U3): draw the local pointer as a small dot, live.
+- ✅ ~~3.4a (U1): an egui window that draws the local monitors from `list_monitors`, scaled to fit. No network.~~ <sub><i>done on Nov. 29th, 2026</i></sub>
+- ✅ ~~3.4b (U2): show the remote monitors and make them draggable, with snapping to the edges of the local monitors.~~ <sub><i>done on Nov. 29th, 2026</i></sub> The snapping logic is `snap_to_edges` in the core (pure and unit tested): it picks the nearest position that touches a local screen without overlapping any, aligning edges when they are close. The remote screen is still a fixed 1366x768 placeholder (it will come from the `Hello` message), and dragging does not change how the pointer crosses yet (3.4d).
+- ✅ ~~3.4c (U3): draw the local pointer as a small dot, live.~~ <sub><i>done on Nov. 29th, 2026</i></sub> `cursor_pos()` in the platform layer (Win32 `GetCursorPos`) is queried every frame and drawn with the same coordinate conversion as the monitors; the window asks egui for a new frame every 16 ms so the dot keeps following the pointer.
+  - Note: the window and `list_monitors` run in the same process, so their coordinates agree. If the Windows display scaling is not 100%, the sender's hook may see different coordinates than the window; check this when the two are integrated.
 - 3.4d (U4): generalize `Layout` in the core (any side, any offset), with unit tests; the sender uses it, so dragging in the UI changes how the pointer really crosses.
 - 3.4e (U5): also show the remote pointer, and save the layout to a file (this also delivers part of 4.2).
 

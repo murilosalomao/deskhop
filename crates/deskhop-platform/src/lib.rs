@@ -7,7 +7,7 @@ use rdev::{Button, EventType, Key as RdevKey};
 #[cfg(windows)]
 mod windows_input;
 #[cfg(windows)]
-pub use windows_input::{set_cursor_pos, watch_raw_mouse};
+pub use windows_input::{cursor_pos, set_cursor_pos, watch_raw_mouse};
 
 /// Asks Windows for the list of connected monitors and where they sit on the
 /// virtual desktop. This is the only `unsafe` code in the project so far.

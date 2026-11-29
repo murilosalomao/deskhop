@@ -1,14 +1,14 @@
 //! Windows-only input helpers: raw (relative) mouse movement and cursor placement.
 
 use std::sync::{OnceLock, mpsc};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::{
     GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT,
     RIDEV_INPUTSINK, RIM_TYPEMOUSE, RegisterRawInputDevices,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, HWND_MESSAGE, MSG,
     RegisterClassW, SetCursorPos, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_INPUT,
     WNDCLASSW,
 };
@@ -55,6 +55,16 @@ pub fn watch_raw_mouse(callback: impl Fn(i32, i32) + Send + Sync + 'static) -> R
     ready_receiver
         .recv()
         .map_err(|_| "the raw mouse thread stopped".to_string())?
+}
+
+/// Where the real pointer is right now, on the virtual desktop.
+pub fn cursor_pos() -> Result<(i32, i32), String> {
+    let mut point = POINT::default();
+
+    // SAFETY: `point` is a valid POINT that Windows fills in.
+    unsafe { GetCursorPos(&mut point) }.map_err(|error| error.to_string())?;
+
+    Ok((point.x, point.y))
 }
 
 /// Moves the real pointer to an absolute position on the virtual desktop.

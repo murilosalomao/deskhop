@@ -5,7 +5,7 @@
 
 use deskhop_core::Monitor;
 use deskhop_core::layout::{Rect, bounds, snap_to_edges};
-use deskhop_platform::list_monitors;
+use deskhop_platform::{cursor_pos, list_monitors};
 use eframe::egui;
 
 fn main() -> eframe::Result {
@@ -154,6 +154,25 @@ impl eframe::App for DeskhopApp {
                 egui::Color32::from_rgb(210, 150, 230),
                 format!("Remote\n{} x {}", self.remote.width, self.remote.height),
             );
+
+            // The local pointer, as a small dot.
+            if let Ok((x, y)) = cursor_pos() {
+                let position = to_screen(x, y);
+
+                if canvas.contains(position) {
+                    painter.circle_filled(position, 4.0, egui::Color32::from_rgb(255, 220, 60));
+                    painter.circle_stroke(
+                        position,
+                        4.0,
+                        egui::Stroke::new(1.0, egui::Color32::BLACK),
+                    );
+                }
+            }
+
+            // egui only redraws when something happens, so ask for the next frame to keep
+            // the dot following the pointer.
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(16));
 
             painter.text(
                 canvas.left_bottom() + egui::vec2(10.0, -10.0),
