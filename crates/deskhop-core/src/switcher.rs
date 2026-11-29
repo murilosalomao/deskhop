@@ -55,6 +55,13 @@ impl Switcher {
         self.side = Side::Local;
     }
 
+    /// Replaces the layout. The pointer goes back to the local machine, so the position
+    /// it had on the old layout can never be wrong on the new one.
+    pub fn set_layout(&mut self, layout: Layout) {
+        self.layout = layout;
+        self.side = Side::Local;
+    }
+
     /// Feed the local pointer position. Only matters while the pointer is local:
     /// it detects the pointer reaching a remote screen.
     pub fn local_moved(&mut self, x: i32, y: i32) -> Action {
@@ -203,6 +210,23 @@ mod tests {
         switcher.reset();
         assert_eq!(switcher.side(), Side::Local);
         assert_eq!(switcher.raw_moved(10, 10), Action::None);
+    }
+
+    #[test]
+    fn changing_the_layout_brings_the_pointer_back_and_uses_the_new_layout() {
+        let mut switcher = entered();
+
+        // The laptop moves below the first monitor.
+        let local = vec![
+            Monitor { x: 0, y: 0, width: 2560, height: 1080 },
+            Monitor { x: 2560, y: 264, width: 1920, height: 1080 },
+        ];
+        let remote = vec![Monitor { x: 0, y: 0, width: 1366, height: 768 }];
+        switcher.set_layout(Layout::new(&local, &remote, (300, 1080)).unwrap());
+
+        assert_eq!(switcher.side(), Side::Local);
+        assert_eq!(switcher.local_moved(4480, 500), Action::None);
+        assert_eq!(switcher.local_moved(300, 1080), Action::Enter { x: 0, y: 0 });
     }
 
     #[test]

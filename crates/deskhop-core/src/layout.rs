@@ -196,6 +196,12 @@ impl Layout {
     }
 }
 
+/// Reads a position written as "X,Y", for example "4480,0" or "-1366, 100".
+pub fn parse_position(text: &str) -> Option<(i32, i32)> {
+    let (x, y) = text.split_once(',')?;
+    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+}
+
 /// Where to put the remote screens by default: against the local screens, to the right.
 pub fn default_remote_origin(local: &[Monitor], remote: &[Monitor]) -> Option<(i32, i32)> {
     let local_bounds = bounds(local)?;
@@ -431,6 +437,15 @@ mod tests {
     }
 
     // --- default placement and snapping ---
+
+    #[test]
+    fn positions_are_read_from_text() {
+        assert_eq!(parse_position("4480,0"), Some((4480, 0)));
+        assert_eq!(parse_position(" -1366 , 100 "), Some((-1366, 100)));
+        assert_eq!(parse_position("4480"), None);
+        assert_eq!(parse_position("a,b"), None);
+        assert_eq!(parse_position(""), None);
+    }
 
     #[test]
     fn by_default_the_remote_screens_go_to_the_right() {

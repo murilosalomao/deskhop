@@ -3,6 +3,7 @@
 use std::sync::{OnceLock, mpsc};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SCROLL};
 use windows::Win32::UI::Input::{
     GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT,
     RIDEV_INPUTSINK, RIM_TYPEMOUSE, RegisterRawInputDevices,
@@ -55,6 +56,17 @@ pub fn watch_raw_mouse(callback: impl Fn(i32, i32) + Send + Sync + 'static) -> R
     ready_receiver
         .recv()
         .map_err(|_| "the raw mouse thread stopped".to_string())?
+}
+
+/// True while the ScrollLock key is physically held down.
+///
+/// Asks Windows directly, so it works even when no input hook is running.
+pub fn scroll_lock_held() -> bool {
+    // SAFETY: plain Win32 call with a virtual key code.
+    let state = unsafe { GetAsyncKeyState(VK_SCROLL.0 as i32) };
+
+    // The most significant bit (the sign) is set while the key is down.
+    state < 0
 }
 
 /// Where the real pointer is right now, on the virtual desktop.

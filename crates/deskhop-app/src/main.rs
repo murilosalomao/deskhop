@@ -1,14 +1,44 @@
-//! deskhop-app: the window that shows the screens (layout editor, step U2).
+//! deskhop-app: the window that shows the screens and lets you arrange them (layout editor).
 //!
-//! It draws this machine's monitors (fixed) and the remote machine's screen, which can be
-//! dragged around and snaps against the local screens, like the Windows display settings.
+//! It draws this machine's monitors (fixed) and the remote machine's screens, which can be
+//! dragged around and snap against the local screens, like the Windows display settings.
+//!
+//! Without arguments it is an offline preview. With the receiver's address it connects and
+//! the pointer really crosses between the machines, following the layout shown here:
+//!
+//!     cargo run -p deskhop-app -- 192.168.1.50:4244
+//!
+//! An optional second argument, `X,Y`, sets where the receiver's screens start.
 
 use deskhop_core::Monitor;
-use deskhop_core::layout::{Rect, bounds, snap_to_edges};
-use deskhop_platform::{cursor_pos, list_monitors};
+use deskhop_core::layout::{Rect, bounds, default_remote_origin, parse_position, snap_to_edges};
+use deskhop_core::switcher::Side;
+use deskhop_platform::{Session, cursor_pos, list_monitors};
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    let mut args = std::env::args().skip(1);
+    let address = args.next();
+    let origin = args.next().map(|text| {
+        parse_position(&text).unwrap_or_else(|| {
+            eprintln!("expected the position as X,Y (for example 4480,0), got {text:?}");
+            std::process::exit(1);
+        })
+    });
+
+    // A safety net for tests: with DESKHOP_AUTO_EXIT_SECONDS set, the program quits by
+    // itself after that many seconds, which also gives the mouse back.
+    if let Some(seconds) = std::env::var("DESKHOP_AUTO_EXIT_SECONDS")
+        .ok()
+        .and_then(|text| text.parse::<u64>().ok())
+    {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(seconds));
+            eprintln!("[deskhop] {seconds} seconds passed: exiting.");
+            std::process::exit(0);
+        });
+    }
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([900.0, 500.0]),
         ..Default::default()
@@ -17,46 +47,82 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "deskhop",
         options,
-        Box::new(|_creation_context| Ok(Box::new(DeskhopApp::new()))),
+        Box::new(move |_creation_context| {
+            // The connection starts here, once the window system is up. The window library
+            // resets Windows' Raw Input registration when it starts, which would silence
+            // the raw mouse observer if we had registered it earlier.
+            let session = match address {
+                Some(address) => Some(Session::connect(&address, origin)?),
+                None => None,
+            };
+
+            Ok(Box::new(DeskhopApp::new(session)))
+        }),
     )
 }
 
 struct DeskhopApp {
+    /// The live connection, if we were given an address.
+    session: Option<Session>,
     local_monitors: Vec<Monitor>,
-    /// The remote screen. Its size is fixed for now (later it comes from the `Hello`
-    /// message); `x` and `y` are where it sits in the shared coordinate space.
-    remote: Monitor,
-    /// While dragging: where the user is holding the remote screen, before snapping.
+    /// The remote screens, each at its own position on the remote machine.
+    remote_monitors: Vec<Monitor>,
+    /// The area the remote screens cover, in the remote machine's own coordinates.
+    remote_bounds: Rect,
+    /// Where the top-left corner of `remote_bounds` sits in the shared coordinate space.
+    origin: (i32, i32),
+    /// While dragging: where the user is holding the remote screens, before snapping.
     held_at: egui::Vec2,
 }
 
 impl DeskhopApp {
-    fn new() -> DeskhopApp {
-        let local_monitors = list_monitors();
-        let mut remote = Monitor {
-            x: 0,
-            y: 0,
-            width: 1366,
-            height: 768,
+    fn new(session: Option<Session>) -> DeskhopApp {
+        let (local_monitors, remote_monitors, origin) = match &session {
+            Some(session) => (
+                session.local_monitors().to_vec(),
+                session.remote_monitors().to_vec(),
+                session.remote_origin(),
+            ),
+            None => {
+                // Offline preview: a made-up 1366x768 laptop to the right of the local screens.
+                let local = list_monitors();
+                let remote = vec![Monitor {
+                    x: 0,
+                    y: 0,
+                    width: 1366,
+                    height: 768,
+                }];
+                let origin = default_remote_origin(&local, &remote).unwrap_or((0, 0));
+                (local, remote, origin)
+            }
         };
 
-        // Start with the remote screen to the right of the local ones.
-        if let Some(world) = bounds(&local_monitors) {
-            let local_rects: Vec<Rect> = local_monitors.iter().map(Monitor::rect).collect();
-            let (x, y) = snap_to_edges(
-                &local_rects,
-                remote.width as i32,
-                remote.height as i32,
-                (world.right, world.top),
-            );
-            remote.x = x;
-            remote.y = y;
-        }
+        let remote_bounds = bounds(&remote_monitors).unwrap_or(Rect {
+            left: 0,
+            top: 0,
+            right: 1,
+            bottom: 1,
+        });
 
         DeskhopApp {
+            session,
             local_monitors,
-            remote,
+            remote_monitors,
+            remote_bounds,
+            origin,
             held_at: egui::Vec2::ZERO,
+        }
+    }
+
+    /// Text for the corner of the window: what is connected and where the pointer is.
+    fn status(&self) -> String {
+        match &self.session {
+            None => "Offline preview (give the receiver's address to connect)".to_string(),
+            Some(session) if !session.is_connected() => "Connection lost".to_string(),
+            Some(session) => match session.side() {
+                Side::Local => "Connected, pointer on this machine".to_string(),
+                Side::Remote => "Connected, pointer on the receiver".to_string(),
+            },
         }
     }
 }
@@ -78,10 +144,10 @@ impl eframe::App for DeskhopApp {
             };
             let local_rects: Vec<Rect> = self.local_monitors.iter().map(Monitor::rect).collect();
             let (remote_width, remote_height) =
-                (self.remote.width as i32, self.remote.height as i32);
+                (self.remote_bounds.width(), self.remote_bounds.height());
 
-            // The view has room around the local screens for the remote one. It does not
-            // depend on where the remote screen is, so the scale stays put while dragging.
+            // The view has room around the local screens for the remote ones. It does not
+            // depend on where the remote screens are, so the scale stays put while dragging.
             let view = Rect {
                 left: local_bounds.left - remote_width,
                 top: local_bounds.top - remote_height,
@@ -100,33 +166,40 @@ impl eframe::App for DeskhopApp {
             };
             let remote_size = egui::vec2(remote_width as f32, remote_height as f32) * scale;
 
-            // Make the remote screen draggable, using where it is drawn right now.
+            // Make the remote screens draggable as one block, using where they are drawn now.
             let remote_hit_area = egui::Rect::from_min_size(
-                to_screen(self.remote.x, self.remote.y),
+                to_screen(self.origin.0, self.origin.1),
                 remote_size,
             );
             let drag = ui
                 .interact(
                     remote_hit_area,
-                    ui.scope_id().with("remote_screen"),
+                    ui.scope_id().with("remote_screens"),
                     egui::Sense::drag(),
                 )
                 .on_hover_cursor(egui::CursorIcon::Grab);
 
             if drag.drag_started() {
-                self.held_at = egui::vec2(self.remote.x as f32, self.remote.y as f32);
+                self.held_at = egui::vec2(self.origin.0 as f32, self.origin.1 as f32);
             }
             if drag.dragged() {
                 // Move by the mouse movement, converted back to real pixels, then snap.
                 self.held_at += drag.drag_delta() / scale;
-                let (x, y) = snap_to_edges(
+                let snapped = snap_to_edges(
                     &local_rects,
                     remote_width,
                     remote_height,
                     (self.held_at.x.round() as i32, self.held_at.y.round() as i32),
                 );
-                self.remote.x = x;
-                self.remote.y = y;
+
+                if snapped != self.origin {
+                    self.origin = snapped;
+
+                    // Tell the connection: crossing now follows the new layout.
+                    if let Some(session) = &self.session {
+                        session.set_remote_origin(snapped);
+                    }
+                }
             }
 
             // Draw the local screens.
@@ -144,16 +217,23 @@ impl eframe::App for DeskhopApp {
                 );
             }
 
-            // Draw the remote screen where it ended up.
-            let remote_rect =
-                egui::Rect::from_min_size(to_screen(self.remote.x, self.remote.y), remote_size);
-            draw_screen(
-                &painter,
-                remote_rect,
-                egui::Color32::from_rgb(150, 70, 175),
-                egui::Color32::from_rgb(210, 150, 230),
-                format!("Remote\n{} x {}", self.remote.width, self.remote.height),
-            );
+            // Draw the remote screens where they ended up: each one keeps its place
+            // relative to the others, shifted by wherever the block was dropped.
+            for (index, monitor) in self.remote_monitors.iter().enumerate() {
+                let x = self.origin.0 + (monitor.x - self.remote_bounds.left);
+                let y = self.origin.1 + (monitor.y - self.remote_bounds.top);
+                let rect = egui::Rect::from_min_size(
+                    to_screen(x, y),
+                    egui::vec2(monitor.width as f32, monitor.height as f32) * scale,
+                );
+                draw_screen(
+                    &painter,
+                    rect,
+                    egui::Color32::from_rgb(150, 70, 175),
+                    egui::Color32::from_rgb(210, 150, 230),
+                    format!("Remote {}\n{} x {}", index + 1, monitor.width, monitor.height),
+                );
+            }
 
             // The local pointer, as a small dot.
             if let Ok((x, y)) = cursor_pos() {
@@ -177,7 +257,12 @@ impl eframe::App for DeskhopApp {
             painter.text(
                 canvas.left_bottom() + egui::vec2(10.0, -10.0),
                 egui::Align2::LEFT_BOTTOM,
-                format!("Remote screen at ({}, {})", self.remote.x, self.remote.y),
+                format!(
+                    "{}. Remote screens at ({}, {})",
+                    self.status(),
+                    self.origin.0,
+                    self.origin.1
+                ),
                 egui::FontId::proportional(14.0),
                 egui::Color32::GRAY,
             );

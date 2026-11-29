@@ -44,7 +44,17 @@ By default the receiver's screens are placed against the right side of the sende
 
 Never run the sender against a receiver on the same machine: the receiver's injected events would be captured and sent again, forever.
 
-The layout editor window can be opened with `cargo run -p deskhop-app`. For now it draws the local monitors and a remote screen you can drag around; it is not connected to the sender yet.
+The layout editor window does the same and lets you arrange the screens by dragging. With the receiver's address it connects, shows the real monitors of both machines, and the pointer crosses following the layout you drag, live:
+
+```powershell
+cargo run -p deskhop-app -- 192.168.1.50:4244
+```
+
+Without an address it opens as an offline preview. While testing, `DESKHOP_AUTO_EXIT_SECONDS` makes the program quit by itself after that many seconds, which also gives the mouse back if something goes wrong:
+
+```powershell
+$env:DESKHOP_AUTO_EXIT_SECONDS = "30"; cargo run -p deskhop-app -- 192.168.1.50:4244
+```
 
 ## Development plan
 
@@ -154,7 +164,7 @@ While control is on the other machine, lock the local pointer, suppress local ev
 - Follow-up: sensitivity is a constant (`SENSITIVITY = 1.0`, raw counts to remote pixels). Make it configurable, and consider pointer acceleration.
 - Follow-up: Raw Input also reports devices that send absolute positions (touch screens, remote desktop, some VMs); ignore those (check the absolute-movement flag).
 - Follow-up: if the pointer is forced back (ScrollLock) or the connection drops while a button is held, the receiver keeps it pressed (same stuck-input problem as in 2.3).
-- Follow-up: `edge_sender` duplicates the connection/handshake code of `remote_sender`; move it into the library.
+- Follow-up: `edge_sender` duplicates the connection/handshake code of `remote_sender`; move it into the library. Done in 3.4e: `Session` in the platform layer.
 
 </details>
 
@@ -169,7 +179,10 @@ A window that shows every connected screen, like the Windows display settings: t
 - ✅ ~~3.4c (U3): draw the local pointer as a small dot, live.~~ <sub><i>done on Nov. 29th, 2026</i></sub> `cursor_pos()` in the platform layer (Win32 `GetCursorPos`) is queried every frame and drawn with the same coordinate conversion as the monitors; the window asks egui for a new frame every 16 ms so the dot keeps following the pointer.
   - Note: the window and `list_monitors` run in the same process, so their coordinates agree. If the Windows display scaling is not 100%, the sender's hook may see different coordinates than the window; check this when the two are integrated.
 - ✅ ~~3.4d (U4)~~ <sub><i>done on Nov. 29th, 2026</i></sub> Verified between two notebooks, with the receiver to the right (the default), below a monitor, and across a gap where the screens do not touch (it does not cross there). Pushing slowly and quickly both cross, so relying on the hook's overshoot works. Generalize `Layout` and `Switcher` in the core, with unit tests, and make `edge_sender` use them. The remote screens get a position in the same coordinate space as the local ones; crossing becomes a geometric question: the pointer enters when its reported position (the hook reports the position the mouse *tried* to reach, past the edge) lands on a remote screen, and leaves when the remote pointer lands on a local screen. The remote machine can then be on any side and at any offset, with several monitors, and it can only be crossed into where the screens touch. The position of the remote screens comes from a command line argument for now.
-- 3.4e: integrate the sender into `deskhop-app`, so dragging the remote screen in the window changes how the pointer crosses, live.
+- ✅ ~~3.4e: integrate the sender into `deskhop-app`, so dragging the remote screen in the window changes how the pointer crosses, live.~~ <sub><i>done on Nov. 29th, 2026</i></sub> Verified between two notebooks: crossing, coming back, ScrollLock, and moving the remote screen in the window all work. The sender logic moved into `Session` (`deskhop-platform`: handshake, network thread, input hook, raw mouse), shared by the window and the `edge_sender` example; the remote screens now come from the receiver's `Hello`. Changing the layout always puts the pointer back on the local machine. If the connection drops, the hook stops swallowing input instead of exiting.
+  - Finding: the window library (`winit`) resets Windows' Raw Input registration when its event loop starts (it registers the mouse with `RIDEV_REMOVE`), which silenced our raw mouse observer when the connection was created before the window: the pointer entered the receiver, froze locally, and could not move or come back. The connection is now created after the window system is up.
+  - Finding: the first version of the emergency exit lived only in the input hook, and it did not work inside the window. A thread that polls the ScrollLock key (`GetAsyncKeyState`) now gives the pointer back independently of the hook, and the log only showed that path firing, so the hook may not be seeing ScrollLock inside the window. Understand why before relying on the hook for the keyboard (3.5).
+  - Safety net for tests: `DESKHOP_AUTO_EXIT_SECONDS`.
 - 3.4f (U5): also show the remote pointer, and save the layout to a file (this also delivers part of 4.2).
 
 </details>
@@ -180,6 +193,7 @@ A window that shows every connected screen, like the Windows display settings: t
 Keys go to the active machine, including from a keyboard plugged into the receiver (bidirectional communication).
 
 - 3.5a: extend the protocol with modifiers and more keys (Shift, Ctrl, Alt, Enter, Backspace, arrows...).
+- 3.5pre: before swallowing the keyboard, find out why the input hook did not see ScrollLock inside the window (see the findings of 3.4e), and keep an emergency exit that does not depend on the hook (the ScrollLock polling thread).
 - 3.5b: while the pointer is remote, the hook swallows and forwards the keyboard. The emergency key (ScrollLock, configurable since many laptops lack it) is always the first thing the hook checks, before anything is swallowed or forwarded, and is never sent to the receiver; it forces the pointer back to this machine. Ctrl+Alt+Del and a lost connection are further ways out.
 - 3.5c: track pressed keys/buttons on the sender and send a release for each when the pointer returns (fixes the stuck-input follow-ups of 2.3 and 3.3).
 - 3.5d: the reverse direction: a keyboard plugged into the receiver. The receiver captures its keys and sends them up the same connection (including the emergency key).
