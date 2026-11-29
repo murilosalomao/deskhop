@@ -22,6 +22,92 @@ impl Rect {
     pub fn height(&self) -> i32 {
         self.bottom - self.top
     }
+
+    /// True if the two rectangles share any area. Rectangles that only touch
+    /// along an edge do not intersect.
+    pub fn intersects(&self, other: &Rect) -> bool {
+        self.left < other.right
+            && other.left < self.right
+            && self.top < other.bottom
+            && other.top < self.bottom
+    }
+}
+
+impl Monitor {
+    /// The area this monitor covers.
+    pub fn rect(&self) -> Rect {
+        Rect {
+            left: self.x,
+            top: self.y,
+            right: self.x + self.width as i32,
+            bottom: self.y + self.height as i32,
+        }
+    }
+}
+
+/// How close (in pixels) two edges must be to snap into alignment.
+const ALIGN_SNAP: i32 = 80;
+
+/// Where to drop a screen of `width` x `height` so it sits against the local screens,
+/// like dragging a monitor in the Windows display settings.
+///
+/// `desired` is the top-left corner where the user is holding the screen. The result is
+/// the nearest position that touches an edge of one of the `local` screens without
+/// overlapping any of them, with edges aligned when they are close.
+pub fn snap_to_edges(local: &[Rect], width: i32, height: i32, desired: (i32, i32)) -> (i32, i32) {
+    let mut best: Option<((i32, i32), i64)> = None;
+
+    for screen in local {
+        // Keeping the dragged screen touching this one means its position along the
+        // shared edge must leave at least one pixel of overlap.
+        let y = desired
+            .1
+            .clamp(screen.top - height + 1, screen.bottom - 1);
+        let y = align(y, height, screen.top, screen.bottom);
+        let x = desired.0.clamp(screen.left - width + 1, screen.right - 1);
+        let x = align(x, width, screen.left, screen.right);
+
+        let candidates = [
+            (screen.right, y),         // to the right of it
+            (screen.left - width, y),  // to the left of it
+            (x, screen.bottom),        // below it
+            (x, screen.top - height),  // above it
+        ];
+
+        for (candidate_x, candidate_y) in candidates {
+            let area = Rect {
+                left: candidate_x,
+                top: candidate_y,
+                right: candidate_x + width,
+                bottom: candidate_y + height,
+            };
+            if local.iter().any(|other| other.intersects(&area)) {
+                continue;
+            }
+
+            let dx = (candidate_x - desired.0) as i64;
+            let dy = (candidate_y - desired.1) as i64;
+            let distance = dx * dx + dy * dy;
+
+            if best.is_none_or(|(_, best_distance)| distance < best_distance) {
+                best = Some(((candidate_x, candidate_y), distance));
+            }
+        }
+    }
+
+    best.map(|(position, _)| position).unwrap_or(desired)
+}
+
+/// Aligns the span `[start, start + size)` with the start or the end of `[low, high)`
+/// when it is close to either; otherwise leaves it alone.
+fn align(start: i32, size: i32, low: i32, high: i32) -> i32 {
+    if (start - low).abs() <= ALIGN_SNAP {
+        low
+    } else if (start + size - high).abs() <= ALIGN_SNAP {
+        high - size
+    } else {
+        start
+    }
 }
 
 /// The smallest rectangle that contains every monitor, or `None` if there are none.
@@ -99,6 +185,69 @@ mod tests {
 
     fn laptop() -> Vec<Monitor> {
         vec![Monitor { x: 0, y: 0, width: 1366, height: 768 }]
+    }
+
+    fn one_screen() -> Vec<Rect> {
+        vec![Rect { left: 0, top: 0, right: 1920, bottom: 1080 }]
+    }
+
+    #[test]
+    fn touching_rectangles_do_not_intersect() {
+        let a = Rect { left: 0, top: 0, right: 100, bottom: 100 };
+        let b = Rect { left: 100, top: 0, right: 200, bottom: 100 };
+        let c = Rect { left: 99, top: 0, right: 200, bottom: 100 };
+        assert!(!a.intersects(&b));
+        assert!(a.intersects(&c));
+    }
+
+    #[test]
+    fn a_screen_dropped_near_the_right_edge_snaps_beside_it() {
+        // y = 200 is far enough from both the top and the bottom to stay as it is.
+        let snapped = snap_to_edges(&one_screen(), 1366, 768, (1950, 200));
+        assert_eq!(snapped, (1920, 200));
+    }
+
+    #[test]
+    fn a_screen_dropped_near_the_top_aligns_with_the_top() {
+        let snapped = snap_to_edges(&one_screen(), 1366, 768, (1950, 30));
+        assert_eq!(snapped, (1920, 0));
+    }
+
+    #[test]
+    fn a_screen_dropped_close_to_the_bottom_aligns_with_the_bottom() {
+        // 300 + 768 = 1068 is within the snap distance of the bottom edge (1080).
+        let snapped = snap_to_edges(&one_screen(), 1366, 768, (1950, 300));
+        assert_eq!(snapped, (1920, 312));
+    }
+
+    #[test]
+    fn a_screen_dropped_far_away_snaps_to_the_nearest_corner_without_overlap() {
+        // Far below and to the right: it ends up under the screen, as close as possible.
+        let snapped = snap_to_edges(&one_screen(), 1366, 768, (1950, 5000));
+        assert_eq!(snapped, (1919, 1080));
+    }
+
+    #[test]
+    fn a_screen_dropped_below_snaps_under_it() {
+        let snapped = snap_to_edges(&one_screen(), 1366, 768, (300, 1100));
+        assert_eq!(snapped, (300, 1080));
+    }
+
+    #[test]
+    fn a_screen_dropped_to_the_left_snaps_beside_it() {
+        let snapped = snap_to_edges(&one_screen(), 1366, 768, (-1400, 200));
+        assert_eq!(snapped, (-1366, 200));
+    }
+
+    #[test]
+    fn a_dragged_screen_never_overlaps_the_local_screens() {
+        let local: Vec<Rect> = two_monitors().iter().map(Monitor::rect).collect();
+
+        // Dropped right on top of the second monitor.
+        let (x, y) = snap_to_edges(&local, 1366, 768, (2600, 500));
+        let placed = Rect { left: x, top: y, right: x + 1366, bottom: y + 768 };
+
+        assert!(local.iter().all(|screen| !screen.intersects(&placed)));
     }
 
     #[test]
