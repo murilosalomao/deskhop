@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod layout;
+pub mod switcher;
 
 /// A mouse button.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
