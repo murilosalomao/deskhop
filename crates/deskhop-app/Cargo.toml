@@ -1,0 +1,10 @@
+[package]
+name = "deskhop-app"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+deskhop-core = { version = "0.1.0", path = "../deskhop-core" }
+deskhop-platform = { version = "0.1.0", path = "../deskhop-platform" }
+eframe = "0.37.0"
