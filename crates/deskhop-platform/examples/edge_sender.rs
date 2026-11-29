@@ -2,7 +2,7 @@
 //!
 //! While the pointer is on the receiver, the local pointer is frozen and the mouse
 //! (movement, buttons, wheel) drives the remote pointer. The keyboard is NOT forwarded
-//! yet (that is step 3.4), so it keeps working locally and you can always press Ctrl+C.
+//! yet (that is step 3.5), so it keeps working locally and you can always press Ctrl+C.
 //!
 //! EMERGENCY EXIT: press ScrollLock to force the pointer back to this machine.
 //!
